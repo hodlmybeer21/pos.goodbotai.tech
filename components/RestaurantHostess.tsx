@@ -49,34 +49,49 @@ export default function RestaurantHostess({ onBack }: { onBack: () => void }) {
     return sessions.get(tableId) ?? { ...makeEmptySession(), tableId };
   }, [sessions]);
 
-  const openTable = useCallback((table: Table) => {
-    const newSession: TableSession = {
-      tableId: table.id,
-      guests: [],
-      orders: [],
-      tabOpen: true,
-      status: 'seating',
-      openedAt: Date.now(),
-    };
-    setSessions(prev => new Map(prev).set(table.id, newSession));
-    setSelectedTable(table);
-    setStep('seating');
-  }, []);
+  const [pendingEntry, setPendingEntry] = useState<WaitlistEntry | null>(null);
 
-  const seatGuests = useCallback(() => {
-    if (!selectedTable || !guestName.trim()) return;
+  function openTable(table: Table, entry: WaitlistEntry | null = null) {
+    if (step === 'paying' || paidTables.has(table.id)) return;
+    if (step === 'seating' && selectedTable?.id === table.id) return;
+    const existing = sessions.get(table.id);
+    if (entry && (existing || !waitlist.includes(entry) || entry.partySize > table.seats)) return;
+    setSelectedTable(table);
+    setPendingEntry(entry);
+    setGuestName(entry?.name ?? existing?.guests[0]?.name ?? '');
+    setSeatCount(entry?.partySize ?? existing?.guests.length ?? 2);
+    setView('chart');
+    setStep(existing ? 'ordering' : 'seating');
+  }
+
+  function cancelSeating() {
+    if (pendingEntry) setView('waitlist');
+    setPendingEntry(null);
+    setSelectedTable(null);
+    setStep('welcome');
+  }
+
+  function seatGuests() {
+    if (!selectedTable || !guestName.trim() || paidTables.has(selectedTable.id)) return;
+    if (seatCount < 1 || seatCount > selectedTable.seats) return;
+    if (pendingEntry && (sessions.has(selectedTable.id) || !waitlist.includes(pendingEntry))) return;
     const session = getSession(selectedTable.id);
     const guestsArr = Array.from({ length: seatCount }, (_, i) =>
       i === 0 ? { name: guestName.trim() } : { name: `Guest ${i + 1}` }
     );
     const updated: TableSession = {
       ...session,
+      tabOpen: true,
       guests: guestsArr,
       status: 'ordering',
     };
     setSessions(prev => new Map(prev).set(selectedTable.id, updated));
+    if (pendingEntry) {
+      setWaitlist(prev => prev.filter(entry => entry !== pendingEntry));
+      setPendingEntry(null);
+    }
     setStep('ordering');
-  }, [selectedTable, guestName, seatCount, getSession]);
+  }
 
   const addOrder = useCallback((item: MenuItem) => {
     if (!selectedTable) return;
@@ -123,7 +138,7 @@ export default function RestaurantHostess({ onBack }: { onBack: () => void }) {
     }, 2500);
   };
 
-  const tableStatus = (t: Table): 'empty' | 'seated' | 'ordering' | 'paying' | 'paid' => {
+  const tableStatus = (t: Table): 'empty' | TableSession['status'] | 'paid' => {
     if (paidTables.has(t.id)) return 'paid';
     if (!sessions.has(t.id)) return 'empty';
     return sessions.get(t.id)!.status;
@@ -149,7 +164,10 @@ export default function RestaurantHostess({ onBack }: { onBack: () => void }) {
       {/* Tab Nav */}
       <div style={{ display: 'flex', borderBottom: '2px solid #e5e7eb', background: 'white' }}>
         {(['chart', 'waitlist'] as const).map(v => (
-          <button key={v} onClick={() => setView(v)} style={{
+          <button key={v} onClick={() => {
+            if (v === 'waitlist' && step === 'seating') cancelSeating();
+            setView(v);
+          }} style={{
             flex: 1, padding: '10px', border: 'none', cursor: 'pointer', fontSize: 14, fontWeight: 600,
             background: view === v ? '#6b21a8' : 'white', color: view === v ? 'white' : '#6b21a8',
             borderBottom: view === v ? '3px solid #9333ea' : '3px solid transparent',
@@ -239,7 +257,7 @@ export default function RestaurantHostess({ onBack }: { onBack: () => void }) {
                         style={{ flex: 1, padding: '8px 12px', border: '2px solid #e5e7eb', borderRadius: 8, fontSize: 14 }} />
                       <select value={seatCount} onChange={e => setSeatCount(Number(e.target.value))}
                         style={{ padding: '8px 12px', border: '2px solid #e5e7eb', borderRadius: 8, fontSize: 14 }}>
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n} guest{n > 1 ? 's' : ''}</option>)}
+                        {Array.from({ length: selectedTable.seats }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n} guest{n > 1 ? 's' : ''}</option>)}
                       </select>
                     </div>
                     <button onClick={seatGuests} disabled={!guestName.trim()} style={{
@@ -248,6 +266,7 @@ export default function RestaurantHostess({ onBack }: { onBack: () => void }) {
                     }}>
                       Seat Party ✓
                     </button>
+                    <button onClick={cancelSeating}>Cancel</button>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -292,17 +311,17 @@ export default function RestaurantHostess({ onBack }: { onBack: () => void }) {
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     {(() => {
-                      const openTable = TABLES.find(t => !sessions.has(t.id) && !paidTables.has(t.id) && t.seats >= entry.partySize);
-                      return openTable ? (
-                        <button onClick={() => { openTable(openTable); setWaitlist(prev => prev.filter(w => w.id !== entry.id)); }}
+                      const available = TABLES.find(t => !sessions.has(t.id) && !paidTables.has(t.id) && t.seats >= entry.partySize);
+                      return available ? (
+                        <button onClick={() => openTable(available, entry)}
                           style={{ background: '#dcfce7', color: '#15803d', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
-                          Seat T{openTable.id} ✓
+                          Seat T{available.id} ✓
                         </button>
                       ) : (
                         <span style={{ fontSize: 11, color: '#9ca3af', padding: '6px 0' }}>No table available</span>
                       );
                     })()}
-                    <button onClick={() => setWaitlist(prev => prev.filter(w => w.id !== entry.id)) style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>✕</button>
+                    <button onClick={() => setWaitlist(prev => prev.filter(w => w.id !== entry.id))} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 8, padding: '6px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>✕</button>
                   </div>
                 </div>
               ))}

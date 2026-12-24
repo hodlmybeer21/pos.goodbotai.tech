@@ -23,10 +23,10 @@ export default function POSPage() {
   const [screen, setScreen] = useState<Screen>('register');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(null);
   const [cashTendered, setCashTendered] = useState(0);
-  const [cardTendered, setCardTendered] = useState(0);
+  const [requestedCard, setCardTendered] = useState(0);
   const [giftTendered, setGiftTendered] = useState(0);
   const [discountPct, setDiscountPct] = useState(0);
-  const [txNumber] = useState(() => Math.floor(Math.random() * 90000) + 10000);
+  const [txNumber, setTxNumber] = useState(10001);
   const [showDiscount, setShowDiscount] = useState(false);
 
   const subtotal = useMemo(() => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0), [cart]);
@@ -34,6 +34,10 @@ export default function POSPage() {
   const taxable = subtotal - discountAmt;
   const tax = useMemo(() => Math.round(taxable * TAX_RATE), [taxable]);
   const total = taxable + tax;
+  const cardLimit = Math.max(0, total - cashTendered);
+  const cardTendered = paymentMethod === 'split' ? Math.min(requestedCard, cardLimit) : requestedCard;
+  const cardOptions = [...new Set([500, 1000, 2000, 5000, 10000, 20000, 50000, cardLimit]
+    .map(cents => Math.min(cents, cardLimit)))];
   const change = useMemo(() => Math.max(0, cashTendered + cardTendered + giftTendered - total), [cashTendered, cardTendered, giftTendered, total]);
   const totalTendered = cashTendered + cardTendered + giftTendered;
   const needsMore = totalTendered < total;
@@ -74,7 +78,7 @@ export default function POSPage() {
   }
 
   function completeSale() { setScreen('complete'); }
-  function newSale() { clearAll(); }
+  function newSale() { setTxNumber(n => n + 1); clearAll(); }
 
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
@@ -83,31 +87,31 @@ export default function POSPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gray-100" style={{ fontFamily: 'system-ui, sans-serif' }}>
+    <div className="min-h-dvh lg:h-screen flex flex-col bg-gray-100" style={{ fontFamily: 'system-ui, sans-serif' }}>
 
       {/* ─── HEADER ─── */}
-      <div className="bg-blue-900 text-white px-6 py-3 flex items-center justify-between flex-shrink-0">
+      <div className="bg-blue-900 text-white px-3 lg:px-6 py-3 flex flex-wrap gap-2 items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-4">
           <span className="text-xl font-bold tracking-wide">🛒 POS Training System</span>
           <span className="text-blue-300 text-sm bg-blue-800 px-2 py-0.5 rounded">Register #{txNumber}</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div style={{ display: 'flex', gap: 6 }}>
             <button onClick={() => setMode('retail')} style={{ background: '#22c55e', border: 'none', color: 'white', borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>🛒 Retail POS</button>
             <button onClick={() => setMode('restaurant')} style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', borderRadius: 8, padding: '6px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>🍽️ Restaurant Host</button>
           </div>
           {screen !== 'register' && (
-            <button onClick={clearAll} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded text-sm font-semibold transition">← Back to Register</button>
+            <button onClick={screen === 'complete' ? newSale : clearAll} className="bg-red-600 hover:bg-red-700 text-white px-4 py-1.5 rounded text-sm font-semibold transition">← Back to Register</button>
           )}
           <span className="text-blue-200 text-xs">Practice Mode Only</span>
         </div>
       </div>
 
       {/* ─── MAIN ─── */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-col lg:flex-row flex-1 lg:overflow-hidden">
 
         {/* COLUMN 1 – Products */}
-        <div className="w-2/5 flex flex-col bg-white border-r border-gray-300">
+        <div className={`lg:w-2/5 h-96 lg:h-auto lg:flex flex-col bg-white border-r border-gray-300 ${screen === 'register' ? 'flex' : 'hidden'}`}>
           <div className="p-3 border-b border-gray-200 space-y-2 flex-shrink-0">
             <input
               type="text"
@@ -116,7 +120,7 @@ export default function POSPage() {
               onChange={e => setSearch(e.target.value)}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <div className="flex flex-wrap gap-1">
+            <div className="flex gap-1 overflow-x-auto whitespace-nowrap lg:flex-wrap">
               {['All', ...CATEGORIES].map(cat => (
                 <button key={cat} onClick={() => { setSelectedCategory(cat); setSearch(''); }}
                   className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${selectedCategory === cat ? 'bg-blue-700 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}>
@@ -139,7 +143,7 @@ export default function POSPage() {
         </div>
 
         {/* COLUMN 2 – Order Ticket */}
-        <div className="w-35/100 flex flex-col bg-white">
+        <div className={`lg:w-35/100 lg:flex flex-col bg-white ${screen === 'register' ? 'flex' : 'hidden'}`}>
           <div className="px-4 py-2 border-b border-gray-200 flex items-center justify-between bg-gray-50 flex-shrink-0">
             <span className="font-bold text-gray-800 text-sm">📋 ORDER #{txNumber}</span>
             <span className="text-xs text-gray-500">{itemCount} item{itemCount !== 1 ? 's' : ''}</span>
@@ -201,7 +205,7 @@ export default function POSPage() {
             </div>
           </div>
           <div className="p-3 border-t border-gray-200 flex-shrink-0">
-            <button onClick={() => total > 0 && setScreen('payment')} disabled={cart.length === 0 || total <= 0}
+            <button onClick={() => startPayment('cash')} disabled={screen !== 'register' || cart.length === 0 || total <= 0}
               className="w-full bg-green-600 hover:bg-green-700 text-white font-black py-5 rounded-xl text-xl shadow-lg disabled:bg-gray-300 disabled:cursor-not-allowed transition active:scale-95">
               💳 PAY — {formatPrice(total)}
             </button>
@@ -209,7 +213,7 @@ export default function POSPage() {
         </div>
 
         {/* COLUMN 3 – Payment / Actions */}
-        <div className="w-3/10 flex flex-col bg-gray-50 border-l border-gray-300">
+        <div className="lg:w-3/10 flex flex-col bg-gray-50 border-l border-gray-300">
           {screen === 'register' && (
             <div className="flex-1 flex flex-col">
               <div className="px-4 py-3 border-b border-gray-200 bg-gray-100">
@@ -237,7 +241,7 @@ export default function POSPage() {
           )}
 
           {screen === 'payment' && (
-            <div className="flex flex-col flex-1">
+            <div className="flex flex-col flex-1 min-h-0">
               <div className="px-4 py-3 bg-blue-900 text-white">
                 <span className="font-bold text-sm">
                   {paymentMethod === 'cash' && '💵 CASH PAYMENT'}
@@ -338,8 +342,11 @@ export default function POSPage() {
                       <div className="text-xs text-green-700 font-bold uppercase mb-2">💵 Cash Tendered</div>
                       <div className="grid grid-cols-4 gap-1">
                         {[500, 1000, 2000, 5000, 10000, 20000, 50000, 100000].map(cents => (
-                          <button key={cents} onClick={() => setCashTendered(cents)}
-                            className="bg-green-50 border border-green-300 text-green-800 font-bold py-1.5 rounded text-xs hover:bg-green-100 transition">
+                          <button key={cents} onClick={() => {
+                            setCashTendered(cents);
+                            setCardTendered(Math.min(cardTendered, Math.max(0, total - cents)));
+                          }}
+                            className="min-h-11 bg-green-50 border border-green-300 text-green-800 font-bold py-1.5 rounded text-xs hover:bg-green-100 transition">
                             {formatPrice(cents)}
                           </button>
                         ))}
@@ -349,17 +356,18 @@ export default function POSPage() {
                     <div className="bg-white border-2 border-blue-400 rounded-xl p-3">
                       <div className="text-xs text-blue-700 font-bold uppercase mb-2">💳 Card Amount</div>
                       <div className="grid grid-cols-4 gap-1">
-                        {[500, 1000, 2000, 5000, 10000, 20000, 50000, total].map(cents => (
-                          <button key={cents} onClick={() => setCardTendered(Math.min(cents, total - cashTendered))}
-                            className="bg-blue-50 border border-blue-300 text-blue-800 font-bold py-1.5 rounded text-xs hover:bg-blue-100 transition">
-                            {formatPrice(Math.min(cents, total - cashTendered))}
+                        {cardOptions.map(cents => (
+                          <button key={cents} disabled={cardLimit === 0} onClick={() => setCardTendered(cents)}
+                            className="min-h-11 disabled:opacity-60 disabled:cursor-not-allowed bg-blue-50 border border-blue-300 text-blue-800 font-bold py-1.5 rounded text-xs hover:bg-blue-100 transition">
+                            {formatPrice(cents)}
                           </button>
                         ))}
                       </div>
                       <div className="text-lg font-black text-blue-800 mt-2">{formatPrice(cardTendered)}</div>
                     </div>
                     <div className="bg-gray-100 border border-gray-300 rounded-lg p-2 text-center text-xs text-gray-600">
-                      Remaining: {formatPrice(Math.max(0, total - cashTendered - cardTendered))}
+                      Remaining: {formatPrice(cardLimit - cardTendered)}
+                      {change > 0 && <div role="status" className="font-bold text-green-800">Change due: {formatPrice(change)}</div>}
                     </div>
                   </div>
                 )}
@@ -413,6 +421,7 @@ export default function POSPage() {
                 {paymentMethod === 'split' && (
                   <div className="text-center text-sm">
                     <div className="text-gray-600">Cash: {formatPrice(cashTendered)} + Card: {formatPrice(cardTendered)}</div>
+                    {change > 0 && <div>Change due: {formatPrice(change)}</div>}
                     <div className="text-lg font-black text-green-700 mt-2">Total: {formatPrice(total)}</div>
                   </div>
                 )}
